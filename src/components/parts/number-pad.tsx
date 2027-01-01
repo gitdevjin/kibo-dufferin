@@ -119,14 +119,14 @@ export default function NumberPad({
     >
       {/* Product and quantity display */}
       <div className="bg-muted/50 flex shrink-0 items-center justify-between gap-3 rounded-xl border px-4 py-2 md:min-h-28 md:px-6 md:py-5">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold md:text-xl">
+        <div className="flex min-w-0 flex-1 items-center gap-3">
+          <span className="truncate text-sm font-semibold md:text-xl">
             {productName}
-          </p>
+          </span>
 
-          <p className="text-muted-foreground mt-0.5 text-xs md:text-sm">
+          <span className="text-muted-foreground shrink-0 text-xs md:text-sm">
             Current: {currentQty ?? "—"}
-          </p>
+          </span>
         </div>
 
         <div

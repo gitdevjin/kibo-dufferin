@@ -24,7 +24,7 @@ export default function NavProvider({ children }: { children: ReactNode }) {
     <SidebarProvider>
       <SideMenu />
       <main className="w-full min-w-0 flex-1 pb-4">
-        <div className="flex items-center px-4 py-2">
+        <div className="flex items-center px-4 py-1">
           <SidebarTrigger />
         </div>
         <div className="mx-auto flex w-full max-w-300 flex-col px-4">

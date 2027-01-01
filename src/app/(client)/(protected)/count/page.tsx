@@ -1,8 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useIsMutating } from "@tanstack/react-query";
 import {
+  ChevronDown,
+  ChevronUp,
+  Delete,
   ChevronLeft,
   ChevronRight,
   Lock,
@@ -68,6 +71,17 @@ function changeDate(date: string, amount: number) {
 
 export default function DailyCountPage() {
   useSyncWeather();
+  const [compact, setCompact] = useState(false);
+  const [padHidden, setPadHidden] = useState(false);
+
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 47.999rem)");
+    const sync = () => setCompact(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+
   // Counting state
   const [date, setDate] = useState(getToday);
   const [mode, setMode] = useState<CountMode>("morning");
@@ -228,6 +242,7 @@ export default function DailyCountPage() {
 
   // Select a product manually
   const handleSelectProduct = (productId: number) => {
+    setPadHidden(false);
     if (productId === selectedProductId) return;
 
     if (!canLeaveInput()) return;
@@ -359,7 +374,7 @@ export default function DailyCountPage() {
       className={cn(
         "flex w-full min-w-0 flex-col",
         "h-[calc(100dvh-5rem)]",
-        "gap-2 overflow-y-auto p-2",
+        "gap-1 overflow-y-auto px-2 py-1",
         "md:gap-4 md:p-4",
       )}
     >
@@ -424,35 +439,39 @@ export default function DailyCountPage() {
       </div>
 
       {/* Counting mode tabs and visibility controls */}
-      <div className="flex shrink-0 flex-col gap-2 md:flex-row md:items-center md:gap-4">
+      <div className="flex shrink-0 items-center gap-1 md:gap-4">
         {/* Counting modes */}
-        <div className="bg-muted grid flex-1 grid-cols-3 gap-1 rounded-xl p-1">
+        <div className="bg-muted grid min-w-0 flex-1 grid-cols-[1fr_1.25fr_1fr] gap-0.5 rounded-xl p-1 md:grid-cols-3 md:gap-1">
           {COUNT_MODES.map((item) => (
             <button
               key={item.value}
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => handleModeChange(item.value)}
+              aria-label={item.label}
               aria-pressed={mode === item.value}
               className={cn(
-                "cursor-pointer rounded-lg px-1 py-2",
+                "cursor-pointer rounded-lg px-1 py-1",
                 "text-xs font-medium transition-all",
-                "md:px-3 md:py-3 md:text-base",
+                "md:px-3 md:py-2 md:text-base",
                 mode === item.value
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {item.label}
+              <span className="md:hidden">
+                {item.value === "beforeDiscount" ? "Before Disc." : item.label}
+              </span>
+              <span className="hidden md:inline">{item.label}</span>
             </button>
           ))}
         </div>
 
         {/* Show inactive products */}
-        <div className="flex shrink-0 items-center justify-between gap-4 rounded-xl border px-4 py-1 md:py-2">
+        <div className="flex shrink-0 flex-col items-center justify-center gap-0.5 px-1 md:flex-row md:gap-4 md:rounded-xl md:border md:px-4 md:py-2">
           <Label
             htmlFor="show-inactive"
-            className="cursor-pointer whitespace-nowrap text-sm font-medium"
+            className="cursor-pointer whitespace-nowrap text-[10px] font-medium md:text-sm"
           >
             Show Inactive
           </Label>
@@ -558,13 +577,13 @@ export default function DailyCountPage() {
       {/* Main counting layout */}
       <div
         className={cn(
-          "grid w-full min-w-0 flex-1 gap-2 md:gap-4",
+          "grid w-full min-w-0 flex-1 gap-1 md:gap-4",
           isReadOnly
             ? "min-h-48 grid-cols-1 grid-rows-1"
             : [
-                "min-h-[500px]",
+                compact && padHidden ? "min-h-[235px]" : "min-h-[375px]",
                 "grid-cols-1",
-                "grid-rows-[minmax(170px,1fr)_auto]",
+                "grid-rows-[minmax(144px,1fr)_auto]",
                 "md:min-h-[550px]",
                 "md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
                 "md:grid-rows-1",
@@ -587,13 +606,25 @@ export default function DailyCountPage() {
         {!isReadOnly && (
           <div
             className={cn(
-              "flex min-h-0 min-w-0 flex-col gap-1.5",
-              "border-t pt-2",
+              "flex min-h-0 min-w-0 flex-col gap-0.5",
+              "border-t pt-0.5 md:pt-2",
               "md:gap-3 md:overflow-y-auto md:rounded-xl",
               "md:border md:p-4",
             )}
           >
-            {selectedProduct ? (
+            {selectedProduct && compact ? (
+              <CompactPad
+                name={selectedProduct.name}
+                current={existingQty}
+                value={inputValue}
+                change={setInputValue}
+                next={handleNext}
+                last={isLast}
+                hidden={padHidden}
+                toggle={() => setPadHidden((v) => !v)}
+                disabled={isVerifyOpen}
+              />
+            ) : selectedProduct ? (
               <NumberPad
                 productName={selectedProduct.name}
                 currentQty={existingQty}
@@ -604,7 +635,7 @@ export default function DailyCountPage() {
                 disabled={isVerifyOpen}
               />
             ) : (
-              <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-3 py-8 text-center">
+              <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center">
                 {isFinished && visibleProducts.length > 0 ? (
                   <>
                     <div className="rounded-full bg-emerald-100 p-3">
@@ -636,7 +667,7 @@ export default function DailyCountPage() {
             {/* Saving status */}
             <div
               aria-live="polite"
-              className="text-muted-foreground flex shrink-0 items-center justify-center gap-1.5 text-xs"
+              className="text-muted-foreground flex shrink-0 items-center justify-center gap-1.5 text-[11px] leading-4 md:text-xs"
             >
               {savingCount > 0 ? (
                 <>
@@ -666,6 +697,148 @@ export default function DailyCountPage() {
         onOpenChange={setIsVerifyOpen}
         onSuccess={handleUnlock}
       />
+    </div>
+  );
+}
+type CompactPadProps = {
+  name: string;
+  current: number | null;
+  value: string;
+  change: (value: string) => void;
+  next: () => void;
+  last: boolean;
+  hidden: boolean;
+  toggle: () => void;
+  disabled: boolean;
+};
+
+function CompactPad({
+  name,
+  current,
+  value,
+  change,
+  next,
+  last,
+  hidden,
+  toggle,
+  disabled,
+}: CompactPadProps) {
+  const press = useCallback(
+    (key: string) => {
+      if (disabled || hidden) return;
+      if (key === "C") return change("");
+      if (key === "Backspace") return change(value.slice(0, -1));
+      if (value.length < 4) change(value === "0" ? key : value + key);
+    },
+    [disabled, hidden, value, change],
+  );
+
+  useEffect(() => {
+    if (hidden || disabled) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.isComposing ||
+        document.querySelector('[role="dialog"]')
+      )
+        return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.matches("input, textarea, select") || target.isContentEditable)
+      )
+        return;
+      const key = event.key;
+      if (key === "Enter") {
+        if (
+          target instanceof HTMLButtonElement &&
+          target.matches(":focus-visible")
+        )
+          return;
+        event.preventDefault();
+        if (!event.repeat) next();
+      } else if (
+        /^[0-9]$/.test(key) ||
+        key === "Backspace" ||
+        key === "Escape"
+      ) {
+        event.preventDefault();
+        press(key === "Escape" ? "C" : key);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [hidden, disabled, next, press]);
+
+  return (
+    <div data-number-pad>
+      <button
+        type="button"
+        onClick={toggle}
+        disabled={disabled}
+        aria-expanded={!hidden}
+        aria-label={hidden ? "Show keypad" : "Hide keypad"}
+        className="flex h-10 w-full items-center gap-2 px-1 text-left"
+      >
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+          {name}
+        </span>
+        <span className="text-muted-foreground text-xs">
+          Current: {current ?? "—"}
+        </span>
+        <span className="min-w-10 text-right text-xl font-bold tabular-nums">
+          {value || "—"}
+        </span>
+        {hidden ? (
+          <ChevronUp className="size-5" />
+        ) : (
+          <ChevronDown className="size-5" />
+        )}
+      </button>
+      {!hidden && (
+        <div className="grid grid-cols-[repeat(4,minmax(0,1fr))_1.25fr] grid-rows-[repeat(3,44px)] gap-1">
+          {[
+            "7",
+            "8",
+            "9",
+            "Backspace",
+            "4",
+            "5",
+            "6",
+            "C",
+            "1",
+            "2",
+            "3",
+            "0",
+          ].map((key) => (
+            <button
+              key={key}
+              type="button"
+              disabled={disabled}
+              aria-label={key === "C" ? "Clear" : key}
+              onClick={() => press(key)}
+              className={cn(
+                "flex touch-manipulation select-none items-center justify-center rounded-lg border text-xl font-semibold active:bg-muted",
+                key === "C" && "bg-muted text-destructive",
+                key === "Backspace" && "bg-muted",
+              )}
+            >
+              {key === "Backspace" ? <Delete className="size-5" /> : key}
+            </button>
+          ))}
+          <Button
+            type="button"
+            disabled={disabled}
+            onClick={next}
+            className="col-start-5 row-start-1 row-span-3 h-full w-full touch-manipulation rounded-lg px-1 text-sm"
+          >
+            {last ? "Finish" : "Next"}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
