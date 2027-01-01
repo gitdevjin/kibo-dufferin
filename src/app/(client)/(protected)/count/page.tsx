@@ -449,7 +449,7 @@ export default function DailyCountPage() {
         </div>
 
         {/* Show inactive products */}
-        <div className="flex shrink-0 items-center justify-between gap-4 rounded-xl border px-4 py-2 md:py-3">
+        <div className="flex shrink-0 items-center justify-between gap-4 rounded-xl border px-4 py-1 md:py-2">
           <Label
             htmlFor="show-inactive"
             className="cursor-pointer whitespace-nowrap text-sm font-medium"
