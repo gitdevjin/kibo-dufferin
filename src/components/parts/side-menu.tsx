@@ -12,10 +12,11 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import {
-  ArrowLeftRight,
+  Van,
   ChartNoAxesCombined,
   Home,
   ScanBarcode,
+  Calculator,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -31,13 +32,18 @@ const getItems = () => [
     icon: ScanBarcode,
   },
   {
-    title: "Transactions",
-    url: "/transactions",
-    icon: ArrowLeftRight,
+    title: "Count",
+    url: "/count",
+    icon: Calculator,
   },
   {
-    title: "Statistics",
-    url: "/statistics",
+    title: "Order",
+    url: "/weekly",
+    icon: Van,
+  },
+  {
+    title: "Report",
+    url: "/report",
     icon: ChartNoAxesCombined,
   },
 ];

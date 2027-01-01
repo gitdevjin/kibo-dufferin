@@ -1,20 +1,13 @@
 "use client";
+
 import { create } from "zustand";
 import { devtools, combine } from "zustand/middleware";
+import type { Product } from "@/types";
 
-type EditMode = {
+type EditMode = Omit<Product, "id"> & {
   isOpen: true;
   type: "Edit";
   productId: number;
-  company: string;
-  category: string;
-  name: string;
-  costPrice: number;
-  sellingPrice: number;
-  qty: number;
-  isActive: boolean;
-  dufferinComment: string;
-  contactComment: string;
 };
 
 type CreateMode = {
@@ -43,9 +36,18 @@ const productEditorModalStore = create(
         openCreate: () => {
           set({ isOpen: true, type: "Create" });
         },
-        openEdit: (param: Omit<EditMode, "isOpen" | "type">) => {
-          set({ isOpen: true, type: "Edit", ...param });
+
+        openEdit: (product: Product) => {
+          const { id, ...rest } = product;
+
+          set({
+            isOpen: true,
+            type: "Edit",
+            productId: id,
+            ...rest,
+          });
         },
+
         close: () => {
           set({ isOpen: false, type: "None" } as CloseState);
         },
@@ -60,15 +62,16 @@ const productEditorModalStore = create(
 export const useProductModalEditorState = () => {
   const isOpen = productEditorModalStore((store) => store.isOpen);
   const type = productEditorModalStore((store) => store.type);
+
   return { isOpen, type };
 };
 
 export const useProductModalActions = () => {
-  const actions = productEditorModalStore((store) => store.actions);
-  return actions;
+  return productEditorModalStore((store) => store.actions);
 };
 
 export const useProductEditorModalStore = () => {
   const store = productEditorModalStore();
+
   return store as typeof store & State;
 };

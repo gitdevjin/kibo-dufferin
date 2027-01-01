@@ -19,24 +19,46 @@ model User {
 }
 
 model Product {
-  id              Int           @id @default(autoincrement())
-  company         String        @default("")
-  category        String        @default("")
-  name            String
-  costPrice       Float         @default(0.00)
-  sellingPrice    Float         @default(0.00)
-  qty             Int           @default(0)
-  dufferinComment String        @default("")
-  contactComment  String        @default("")
-  isActive        Boolean       @default(true)
-  transactions    Transaction[]
+  id           Int          @id @default(autoincrement())
+  barcode      String?      @unique
+  category     String       @default("")
+  name         String
+  costPrice    Decimal      @default(0) @db.Decimal(10, 2)
+  sellingPrice Decimal      @default(0) @db.Decimal(10, 2)
+  comment      String       @default("")
+  displayOrder Int          @default(0)
+  isActive     Boolean      @default(true)
+  dailyCounts  DailyCount[]
 }
 
-model Transaction {
-  id        Int      @id @default(autoincrement())
-  type      String
+model DailyCount {
+  id                Int      @id @default(autoincrement())
+  date              DateTime @db.Date
+  receivedQty       Int?
+  beforeDiscountQty Int?
+  leftoverQty       Int?
+
+  costPrice    Decimal? @db.Decimal(10, 2)
+  sellingPrice Decimal? @db.Decimal(10, 2)
+
   createdAt DateTime @default(now())
-  qty       Int
+  updatedAt DateTime @updatedAt
+
   productId Int
-  product   Product  @relation(fields: [productId], references: [id])
+  product   Product @relation(fields: [productId], references: [id])
+
+  @@unique([date, productId])
+}
+
+model DailyWeather {
+  id              Int      @id @default(autoincrement())
+  date            DateTime @unique @db.Date
+  weatherCode     Int?
+  temperatureMax  Float?
+  temperatureMin  Float?
+  temperatureMean Float?
+  precipitation   Float?
+  snowfall        Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }

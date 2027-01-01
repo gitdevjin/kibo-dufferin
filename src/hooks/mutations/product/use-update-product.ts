@@ -1,21 +1,22 @@
 import { updateProduct } from "@/actions/product/update-product";
 import { QUERY_KEYS } from "@/lib/const";
-import type { MutationCallbacks, Product } from "@/types";
+import type { MutationCallbacks } from "@/types";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 export function useUpdateProduct(callbacks?: MutationCallbacks) {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: updateProduct,
-    onSuccess: (updatedProduct) => {
-      if (callbacks?.onSuccess) callbacks.onSuccess();
-
-      queryClient.invalidateQueries({
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
         queryKey: QUERY_KEYS.product.all,
       });
+
+      callbacks?.onSuccess?.();
     },
     onError: (error) => {
-      if (callbacks?.onError) callbacks.onError(error);
+      callbacks?.onError?.(error);
     },
   });
 }

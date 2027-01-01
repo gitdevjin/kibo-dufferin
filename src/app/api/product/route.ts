@@ -1,123 +1,127 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { verifyToken } from "@/lib/auth";
-import { Product } from "@/types";
+import type { CreateProductInput, UpdateProductInput } from "@/types";
 
-export async function POST(req: NextRequest) {
-  const token = req.headers.get("authorization")?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "No token" }, { status: 401 });
+function authenticate(req: NextRequest) {
+  const auth = req.headers.get("authorization");
+
+  if (!auth?.startsWith("Bearer ")) return false;
 
   try {
-    verifyToken(token);
+    verifyToken(auth.slice(7));
+    return true;
   } catch {
-    return NextResponse.json({ error: "Invalid token" }, { status: 401 });
+    return false;
+  }
+}
+
+function serializeProduct<
+  T extends {
+    costPrice: { toNumber(): number };
+    sellingPrice: { toNumber(): number };
+  },
+>(product: T) {
+  return {
+    ...product,
+    costPrice: product.costPrice.toNumber(),
+    sellingPrice: product.sellingPrice.toNumber(),
+  };
+}
+
+// Create product
+export async function POST(req: NextRequest) {
+  if (!authenticate(req)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const {
-    company,
+    barcode,
     name,
     category,
     costPrice,
     sellingPrice,
-    qty,
-    dufferinComment,
-    contactComment,
-  }: Product = (await req.json()) as Product;
+    comment,
+    displayOrder,
+  }: CreateProductInput = await req.json();
 
-  if (!company || !name) {
+  if (!name?.trim()) {
     return NextResponse.json(
-      { error: "Missing Company or Product Name" },
+      { error: "Missing product name" },
       { status: 400 },
     );
   }
 
   const product = await prisma.product.create({
     data: {
-      name,
-      company: company ?? "",
+      name: name.trim(),
+      barcode: barcode?.trim() || null,
       category: category ?? "",
       costPrice: costPrice ?? 0,
       sellingPrice: sellingPrice ?? 0,
-      qty: qty ?? 0,
-      dufferinComment: dufferinComment ?? "",
-      contactComment: contactComment ?? "",
+      comment: comment ?? "",
+      displayOrder: displayOrder ?? 0,
     },
   });
 
-  return NextResponse.json(product, { status: 201 });
+  return NextResponse.json(serializeProduct(product), { status: 201 });
 }
 
+// Get products
 export async function GET(req: NextRequest) {
-  const auth = req.headers.get("authorization");
-
-  if (!auth?.startsWith("Bearer ")) {
+  if (!authenticate(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  try {
-    const token = auth.split(" ")[1];
-    verifyToken(token);
+  const products = await prisma.product.findMany({
+    orderBy: [{ displayOrder: "asc" }, { name: "asc" }, { id: "asc" }],
+  });
 
-    // --- Extract query params ---
-    const url = new URL(req.url);
-    let orderBy = url.searchParams.get("orderBy");
-
-    if (!orderBy) {
-      orderBy = "company";
-    }
-    // --- Fetch messages ---
-    const products = await prisma.product.findMany({
-      orderBy: [{ [orderBy]: "asc" }, { name: "asc" }],
-    });
-
-    return NextResponse.json(products);
-  } catch (err) {
-    console.error(err);
-    return NextResponse.json({ error: "Invalid token" }, { status: 401 });
-  }
+  return NextResponse.json(products.map(serializeProduct));
 }
 
+// Update product
 export async function PATCH(req: NextRequest) {
-  const token = req.headers.get("authorization")?.replace("Bearer ", "");
-  if (!token) return NextResponse.json({ error: "No token" }, { status: 401 });
-
-  try {
-    verifyToken(token);
-  } catch {
-    return NextResponse.json({ error: "Invalid token" }, { status: 401 });
+  if (!authenticate(req)) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const {
     id,
-    company,
+    barcode,
     name,
     category,
     costPrice,
     sellingPrice,
-    qty,
-    dufferinComment,
-    contactComment,
+    comment,
+    displayOrder,
     isActive,
-  }: Product = (await req.json()) as Product;
+  }: UpdateProductInput & { id: number } = await req.json();
 
-  if (!id) {
-    return NextResponse.json({ error: "Missing product id" }, { status: 400 });
+  if (!Number.isInteger(id) || id <= 0) {
+    return NextResponse.json({ error: "Invalid product id" }, { status: 400 });
+  }
+
+  if (name !== undefined && !name.trim()) {
+    return NextResponse.json(
+      { error: "Product name cannot be empty" },
+      { status: 400 },
+    );
   }
 
   const product = await prisma.product.update({
     where: { id },
     data: {
-      name,
-      company,
+      name: name?.trim(),
+      barcode: barcode === undefined ? undefined : barcode?.trim() || null,
       category,
       costPrice,
       sellingPrice,
-      qty,
-      dufferinComment,
-      contactComment,
+      comment,
+      displayOrder,
       isActive,
     },
   });
 
-  return NextResponse.json(product);
+  return NextResponse.json(serializeProduct(product));
 }
