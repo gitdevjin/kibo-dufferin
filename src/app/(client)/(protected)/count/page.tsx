@@ -581,7 +581,7 @@ export default function DailyCountPage() {
           isReadOnly
             ? "min-h-48 grid-cols-1 grid-rows-1"
             : [
-                compact && padHidden ? "min-h-[235px]" : "min-h-[375px]",
+                compact && padHidden ? "min-h-[235px]" : "min-h-[420px]",
                 "grid-cols-1",
                 "grid-rows-[minmax(144px,1fr)_auto]",
                 "md:min-h-[550px]",
@@ -799,20 +799,20 @@ function CompactPad({
         )}
       </button>
       {!hidden && (
-        <div className="grid grid-cols-[repeat(4,minmax(0,1fr))_1.25fr] grid-rows-[repeat(3,44px)] gap-1">
+        <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_1.1fr] grid-rows-[repeat(4,44px)] gap-1">
           {[
             "7",
             "8",
             "9",
-            "Backspace",
             "4",
             "5",
             "6",
-            "C",
             "1",
             "2",
             "3",
+            "C",
             "0",
+            "Backspace",
           ].map((key) => (
             <button
               key={key}
@@ -833,7 +833,7 @@ function CompactPad({
             type="button"
             disabled={disabled}
             onClick={next}
-            className="col-start-5 row-start-1 row-span-3 h-full w-full touch-manipulation rounded-lg px-1 text-sm"
+            className="col-start-4 row-start-1 row-end-5 h-full w-full touch-manipulation rounded-lg px-1 text-sm"
           >
             {last ? "Finish" : "Next"}
           </Button>
