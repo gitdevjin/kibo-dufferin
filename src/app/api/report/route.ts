@@ -1,215 +1,65 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { verifyToken } from "@/lib/auth";
+import { requireManager } from "@/lib/auth";
 import { CATEGORIES } from "@/lib/const";
-
+import { torontoToday, validDate } from "@/lib/statistics-overview";
 import {
-  calculateDailyReport,
-  calculateReportSummary,
-  calculateCategorySummaries,
+  calculateDailyReport, calculateReportSummary, calculateCategorySummaries,
+  type ProductReport,
 } from "@/lib/daily-report";
 
-import type { ProductReport } from "@/lib/daily-report";
-
-function authenticate(req: NextRequest) {
-  const auth = req.headers.get("authorization");
-
-  if (!auth?.startsWith("Bearer ")) return false;
-
-  try {
-    verifyToken(auth.slice(7));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function getToday() {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Toronto",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-
-  const year = parts.find((part) => part.type === "year")?.value;
-  const month = parts.find((part) => part.type === "month")?.value;
-  const day = parts.find((part) => part.type === "day")?.value;
-
-  return `${year}-${month}-${day}`;
-}
-
 export async function GET(req: NextRequest) {
-  // Verify login
-  if (!authenticate(req)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  // Verify manager password
-  const managerPassword = req.headers.get("x-manager-password");
-
-  if (
-    !process.env.MANAGER_PASSWORD ||
-    managerPassword !== process.env.MANAGER_PASSWORD
-  ) {
-    return NextResponse.json(
-      { error: "Manager authorization required" },
-      { status: 403 },
-    );
-  }
-
-  // Validate date
-  const date = req.nextUrl.searchParams.get("date");
-
-  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    return NextResponse.json({ error: "Invalid date" }, { status: 400 });
-  }
-
-  const targetDate = new Date(date);
-
-  if (
-    Number.isNaN(targetDate.getTime()) ||
-    targetDate.toISOString().slice(0, 10) !== date
-  ) {
-    return NextResponse.json({ error: "Invalid date" }, { status: 400 });
-  }
-
-  const today = getToday();
-
-  if (date > today) {
-    return NextResponse.json(
-      { error: "Cannot generate future reports" },
-      { status: 400 },
-    );
-  }
-
   try {
-    // Retrieve products, daily counts and weather
+    const { error } = await requireManager(req);
+    if (error) return error;
+
+    const date = req.nextUrl.searchParams.get("date") ?? "";
+    const today = torontoToday();
+    if (!validDate(date) || date > today) {
+      return NextResponse.json({error:"Choose a valid date no later than today."},{status:400});
+    }
+    const targetDate = new Date(date);
     const [products, weather] = await Promise.all([
       prisma.product.findMany({
-        where: {
-          OR: [
-            {
-              isActive: true,
-            },
-            {
-              dailyCounts: {
-                some: {
-                  date: targetDate,
-                },
-              },
-            },
-          ],
-        },
+        where: { OR: [{isActive:true}, {dailyCounts:{some:{date:targetDate}}}] },
         select: {
-          id: true,
-          name: true,
-          category: true,
-          displayOrder: true,
-
-          dailyCounts: {
-            where: {
-              date: targetDate,
-            },
-            select: {
-              receivedQty: true,
-              beforeDiscountQty: true,
-              leftoverQty: true,
-              costPrice: true,
-              sellingPrice: true,
+          id:true, name:true, category:true, displayOrder:true,
+          dailyCounts:{
+            where:{date:targetDate},
+            select:{
+              receivedQty:true, beforeDiscountQty:true, leftoverQty:true,
+              costPrice:true, sellingPrice:true,
             },
           },
         },
       }),
-
-      prisma.dailyWeather.findUnique({
-        where: {
-          date: targetDate,
-        },
-      }),
+      prisma.dailyWeather.findUnique({where:{date:targetDate}}),
     ]);
-
-    // Category display order
-    const categoryOrder = new Map<string, number>(
-      CATEGORIES.map((category, index) => [category, index]),
+    const order = new Map<string,number>(CATEGORIES.map((c,i)=>[c,i]));
+    products.sort((a,b) =>
+      (order.get(a.category) ?? CATEGORIES.length) - (order.get(b.category) ?? CATEGORIES.length) ||
+      a.category.localeCompare(b.category) || a.displayOrder - b.displayOrder ||
+      a.name.localeCompare(b.name) || a.id - b.id
     );
-
-    // Sort products
-    products.sort((a, b) => {
-      const categoryA = categoryOrder.get(a.category) ?? CATEGORIES.length;
-
-      const categoryB = categoryOrder.get(b.category) ?? CATEGORIES.length;
-
-      return (
-        categoryA - categoryB ||
-        a.category.localeCompare(b.category) ||
-        a.displayOrder - b.displayOrder ||
-        a.name.localeCompare(b.name) ||
-        a.id - b.id
-      );
-    });
-
-    // Calculate individual product reports
-    const productReports: ProductReport[] = products.map((product) => {
-      const count = product.dailyCounts[0];
-
-      const report = calculateDailyReport({
-        receivedQty: count?.receivedQty ?? null,
-
-        beforeDiscountQty: count?.beforeDiscountQty ?? null,
-
-        leftoverQty: count?.leftoverQty ?? null,
-
-        costPrice: count?.costPrice?.toNumber() ?? null,
-
-        sellingPrice: count?.sellingPrice?.toNumber() ?? null,
-      });
-
+    const rows: ProductReport[] = products.map(p => {
+      const count = p.dailyCounts[0];
       return {
-        productId: product.id,
-        name: product.name,
-        category: product.category || "Uncategorized",
-        displayOrder: product.displayOrder,
-        ...report,
+        productId:p.id, name:p.name, category:p.category || "Uncategorized", displayOrder:p.displayOrder,
+        ...calculateDailyReport({
+          receivedQty:count?.receivedQty ?? null,
+          beforeDiscountQty:count?.beforeDiscountQty ?? null,
+          leftoverQty:count?.leftoverQty ?? null,
+          costPrice:count?.costPrice?.toNumber() ?? null,
+          sellingPrice:count?.sellingPrice?.toNumber() ?? null,
+        }),
       };
     });
-
-    // Overall daily summary
-    const summary = calculateReportSummary(productReports);
-
-    // Category summaries
-    const categories = calculateCategorySummaries(productReports);
-
-    // Return complete daily report
-    return NextResponse.json(
-      {
-        date,
-
-        weather: weather
-          ? {
-              ...weather,
-              date: weather.date.toISOString().slice(0, 10),
-            }
-          : null,
-
-        summary,
-
-        categories,
-
-        coverage: date === today ? "active-and-recorded" : "recorded-only",
-      },
-      {
-        headers: {
-          "Cache-Control": "private, no-store",
-        },
-      },
-    );
-  } catch (error) {
-    console.error("Failed to generate daily report:", error);
-
-    return NextResponse.json(
-      { error: "Failed to generate daily report" },
-      { status: 500 },
-    );
+    return NextResponse.json({
+      date, weather:weather ? {...weather,date:weather.date.toISOString().slice(0,10)} : null,
+      summary:calculateReportSummary(rows), categories:calculateCategorySummaries(rows),
+      coverage:date === today ? "active-and-recorded" : "recorded-only",
+    },{headers:{"Cache-Control":"private, no-store"}});
+  } catch {
+    return NextResponse.json({error:"Failed to generate daily report"},{status:500});
   }
 }

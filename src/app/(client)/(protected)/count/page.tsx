@@ -1,4 +1,7 @@
 "use client";
+import { useStoreClosures } from "@/hooks/queries/use-store-closures";
+import StoreDayStatus from "@/components/parts/store-day-status";
+
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useIsMutating } from "@tanstack/react-query";
@@ -18,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import DailyCountList from "@/components/parts/daily-count-list";
 import NumberPad from "@/components/parts/number-pad";
-import VerifyManagerDialog from "@/components/parts/verify-manager-dialog";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useProductsQuery } from "@/hooks/queries/use-product-query";
 import { useDailyCountsQuery } from "@/hooks/queries/use-daily-counts-query";
 import { useUpsertDailyCount } from "@/hooks/mutations/daily-count/use-upsert-daily-count";
@@ -93,17 +96,10 @@ export default function DailyCountPage() {
   const [inputValue, setInputValue] = useState("");
   const [isFinished, setIsFinished] = useState(false);
 
-  // Manager verification
-  const [isVerifyOpen, setIsVerifyOpen] = useState(false);
-
+  const { user, canEditHistory } = usePermissions();
   const [unlockedDate, setUnlockedDate] = useState<string | null>(null);
 
   const [showInactive, setShowInactive] = useState(false);
-
-  const managerPasswordRef = useRef<{
-    date: string;
-    password: string;
-  } | null>(null);
 
   // Failed saves
   const [failedSaves, setFailedSaves] = useState<
@@ -113,13 +109,24 @@ export default function DailyCountPage() {
   const latestSave = useRef(new Map<string, number>());
 
   // Date and editing permissions
-  const today = getToday();
+  const [today, setToday] = useState(getToday);
+  useEffect(() => {
+    const refreshDate = () => setToday(getToday());
+    const timer = window.setInterval(refreshDate, 30000);
+    window.addEventListener("focus", refreshDate);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshDate);
+    };
+  }, []);
 
   const isHistorical = date < today;
 
-  const isHistoryEditing = isHistorical && unlockedDate === date;
+  const isHistoryEditing = canEditHistory && isHistorical && unlockedDate === date;
 
-  const isReadOnly = date > today || (isHistorical && !isHistoryEditing);
+  const calendar = useStoreClosures(date);
+  const blocked = !calendar.isSuccess || calendar.data.length > 0;
+  const isReadOnly = !user || blocked || date > today || (isHistorical && !isHistoryEditing);
 
   // Fetch products
   const {
@@ -136,15 +143,8 @@ export default function DailyCountPage() {
   } = useDailyCountsQuery(date);
 
   // Save daily counts
-  const { mutateAsync: saveCount } = useUpsertDailyCount((targetDate) => {
-    const authorization = managerPasswordRef.current;
-
-    if (authorization?.date !== targetDate) {
-      return undefined;
-    }
-
-    return authorization.password;
-  });
+  // Keep the existing hook's cache updates. No password is supplied.
+  const { mutateAsync: saveCount } = useUpsertDailyCount(() => undefined);
 
   // Track background saving requests
   const savingCount = useIsMutating({
@@ -216,16 +216,12 @@ export default function DailyCountPage() {
   };
 
   // Unlock historical editing
-  const handleUnlock = (password: string) => {
-    managerPasswordRef.current = {
-      date,
-      password,
-    };
-
+  const handleUnlock = () => {
+    if (!canEditHistory || !isHistorical || blocked) return;
+    setPadHidden(false);
     setUnlockedDate(date);
     setInputValue("");
     setIsFinished(false);
-    setIsVerifyOpen(false);
   };
 
   // Lock historical editing
@@ -233,7 +229,6 @@ export default function DailyCountPage() {
     if (savingCount > 0) return;
     if (!canLeaveInput()) return;
 
-    managerPasswordRef.current = null;
 
     setUnlockedDate(null);
     setInputValue("");
@@ -274,11 +269,8 @@ export default function DailyCountPage() {
 
     if (!canLeaveInput()) return;
 
-    // Automatically clear manager authorization
-    managerPasswordRef.current = null;
 
     setUnlockedDate(null);
-    setIsVerifyOpen(false);
     setDate(nextDate);
     setSelectedProductId(null);
     setInputValue("");
@@ -320,9 +312,8 @@ export default function DailyCountPage() {
     if (
       !selectedProduct ||
       isReadOnly ||
-      isVerifyOpen ||
       isCountsPending ||
-      date > getToday()
+      (date !== getToday() && !isHistoryEditing)
     ) {
       return;
     }
@@ -373,7 +364,7 @@ export default function DailyCountPage() {
     <div
       className={cn(
         "flex w-full min-w-0 flex-col",
-        "h-[calc(100dvh-5rem)]",
+        "min-h-0 flex-1",
         "gap-1 overflow-y-auto px-2 py-1",
         "md:gap-4 md:p-4",
       )}
@@ -438,6 +429,7 @@ export default function DailyCountPage() {
         </div>
       </div>
 
+      {blocked ? <StoreDayStatus calendar={calendar}/> : <>
       {/* Counting mode tabs and visibility controls */}
       <div className="flex shrink-0 items-center gap-1 md:gap-4">
         {/* Counting modes */}
@@ -459,9 +451,7 @@ export default function DailyCountPage() {
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
-              <span className="md:hidden">
-                {item.value === "beforeDiscount" ? "Before Disc." : item.label}
-              </span>
+              <span className="md:hidden">{item.value === "beforeDiscount" ? "Before Disc." : item.label}</span>
               <span className="hidden md:inline">{item.label}</span>
             </button>
           ))}
@@ -515,11 +505,12 @@ export default function DailyCountPage() {
               <p className="hidden text-xs md:block">
                 {isHistoryEditing
                   ? `You are editing records for ${date}.`
-                  : "Manager verification is required to edit historical records."}
+                  : "Only managers can edit past dates."}
               </p>
             </div>
           </div>
 
+          {canEditHistory && (
           <Button
             type="button"
             variant="outline"
@@ -530,7 +521,7 @@ export default function DailyCountPage() {
               if (isHistoryEditing) {
                 handleLock();
               } else {
-                setIsVerifyOpen(true);
+                handleUnlock();
               }
             }}
             className="bg-background text-foreground shrink-0 cursor-pointer"
@@ -543,10 +534,11 @@ export default function DailyCountPage() {
             ) : (
               <>
                 <LockOpen className="size-4" />
-                Unlock Editing
+                Enable Editing
               </>
             )}
           </Button>
+          )}
         </div>
       )}
 
@@ -622,7 +614,7 @@ export default function DailyCountPage() {
                 last={isLast}
                 hidden={padHidden}
                 toggle={() => setPadHidden((v) => !v)}
-                disabled={isVerifyOpen}
+                disabled={isReadOnly}
               />
             ) : selectedProduct ? (
               <NumberPad
@@ -632,7 +624,7 @@ export default function DailyCountPage() {
                 onChange={setInputValue}
                 onNext={handleNext}
                 isLast={isLast}
-                disabled={isVerifyOpen}
+                disabled={isReadOnly}
               />
             ) : (
               <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center">
@@ -691,12 +683,7 @@ export default function DailyCountPage() {
         )}
       </div>
 
-      {/* Manager verification dialog */}
-      <VerifyManagerDialog
-        open={isVerifyOpen}
-        onOpenChange={setIsVerifyOpen}
-        onSuccess={handleUnlock}
-      />
+      </>}
     </div>
   );
 }
@@ -713,58 +700,29 @@ type CompactPadProps = {
 };
 
 function CompactPad({
-  name,
-  current,
-  value,
-  change,
-  next,
-  last,
-  hidden,
-  toggle,
-  disabled,
+  name, current, value, change, next, last, hidden, toggle, disabled,
 }: CompactPadProps) {
-  const press = useCallback(
-    (key: string) => {
-      if (disabled || hidden) return;
-      if (key === "C") return change("");
-      if (key === "Backspace") return change(value.slice(0, -1));
-      if (value.length < 4) change(value === "0" ? key : value + key);
-    },
-    [disabled, hidden, value, change],
-  );
+  const press = useCallback((key: string) => {
+    if (disabled || hidden) return;
+    if (key === "C") return change("");
+    if (key === "Backspace") return change(value.slice(0, -1));
+    if (value.length < 4) change(value === "0" ? key : value + key);
+  }, [disabled, hidden, value, change]);
 
   useEffect(() => {
     if (hidden || disabled) return;
     const onKey = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        event.isComposing ||
-        document.querySelector('[role="dialog"]')
-      )
-        return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey ||
+          event.isComposing || document.querySelector('[role="dialog"]')) return;
       const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        (target.matches("input, textarea, select") || target.isContentEditable)
-      )
-        return;
+      if (target instanceof HTMLElement &&
+          (target.matches("input, textarea, select") || target.isContentEditable)) return;
       const key = event.key;
       if (key === "Enter") {
-        if (
-          target instanceof HTMLButtonElement &&
-          target.matches(":focus-visible")
-        )
-          return;
+        if (target instanceof HTMLButtonElement && target.matches(":focus-visible")) return;
         event.preventDefault();
         if (!event.repeat) next();
-      } else if (
-        /^[0-9]$/.test(key) ||
-        key === "Backspace" ||
-        key === "Escape"
-      ) {
+      } else if (/^[0-9]$/.test(key) || key === "Backspace" || key === "Escape") {
         event.preventDefault();
         press(key === "Escape" ? "C" : key);
       }
@@ -783,37 +741,14 @@ function CompactPad({
         aria-label={hidden ? "Show keypad" : "Hide keypad"}
         className="flex h-10 w-full items-center gap-2 px-1 text-left"
       >
-        <span className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {name}
-        </span>
-        <span className="text-muted-foreground text-xs">
-          Current: {current ?? "—"}
-        </span>
-        <span className="min-w-10 text-right text-xl font-bold tabular-nums">
-          {value || "—"}
-        </span>
-        {hidden ? (
-          <ChevronUp className="size-5" />
-        ) : (
-          <ChevronDown className="size-5" />
-        )}
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{name}</span>
+        <span className="text-muted-foreground text-xs">Current: {current ?? "—"}</span>
+        <span className="min-w-10 text-right text-xl font-bold tabular-nums">{value || "—"}</span>
+        {hidden ? <ChevronUp className="size-5" /> : <ChevronDown className="size-5" />}
       </button>
       {!hidden && (
         <div className="grid grid-cols-[repeat(3,minmax(0,1fr))_1.1fr] grid-rows-[repeat(4,44px)] gap-1">
-          {[
-            "7",
-            "8",
-            "9",
-            "4",
-            "5",
-            "6",
-            "1",
-            "2",
-            "3",
-            "C",
-            "0",
-            "Backspace",
-          ].map((key) => (
+          {["7","8","9","4","5","6","1","2","3","C","0","Backspace"].map((key) => (
             <button
               key={key}
               type="button"
@@ -842,3 +777,4 @@ function CompactPad({
     </div>
   );
 }
+

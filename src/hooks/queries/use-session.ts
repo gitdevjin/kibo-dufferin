@@ -1,16 +1,14 @@
+import { useQuery } from "@tanstack/react-query";
 import { fetchMe } from "@/actions/fetch-me";
 import { QUERY_KEYS } from "@/lib/const";
-import { User } from "@/types";
-import { useQuery } from "@tanstack/react-query";
+import type { User } from "@/types";
 
 export function useSession() {
-  return useQuery({
+  return useQuery<User | null>({
     queryKey: QUERY_KEYS.user.me,
-    queryFn: async () => {
-      const user: User = await fetchMe(); // returns User | null
-      return user;
-    },
-    staleTime: 600 * 5 * 1000,
+    queryFn: fetchMe,
+    staleTime: 1000 * 60 * 5,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 }

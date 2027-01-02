@@ -4,9 +4,13 @@ export type MutationCallbacks = {
   onMutate?: () => void;
   onSettled?: () => void;
 };
+
+export type Role = "CASHIER" | "MANAGER";
+
 export type User = {
   id: number;
   name: string;
+  role: Role;
 };
 
 export type Product = {

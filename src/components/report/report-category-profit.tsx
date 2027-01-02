@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
+  ChevronDown,
   ArrowUp,
   ArrowDown,
   ArrowUpDown,
@@ -60,9 +61,121 @@ function getProfitColor(value: number | null) {
     : "text-red-500 dark:text-red-400";
 }
 
+type Category = DailyReport["categories"][number];
+
+function amount(value: unknown) {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n) ? n : null;
+}
+
+function itemDetails(product: Category["products"][number], index: number) {
+  const row = product as unknown as Record<string, unknown>;
+  const nested = row.financials ?? row.financial ?? row.summary;
+  const fields =
+    nested && typeof nested === "object" ? { ...row, ...nested } : row;
+  const name = String(
+    row.name ??
+      row.productName ??
+      `Item ${row.productId ?? row.id ?? index + 1}`,
+  );
+  const revenue = amount(fields.estimatedRevenue);
+  const cost = amount(fields.totalCost);
+  const profit =
+    "profitAfterWaste" in fields
+      ? amount(fields.profitAfterWaste)
+      : revenue !== null && cost !== null
+        ? (Math.round(revenue * 100) - Math.round(cost * 100)) / 100
+        : null;
+  const status = product.isNotDelivered
+    ? "Not delivered"
+    : product.isUncounted
+      ? "Not counted"
+      : profit === null
+        ? "Profit unavailable"
+        : null;
+  return { name, status, profit: status ? null : profit };
+}
+
+function ItemProfits({ category }: { category: Category }) {
+  const items = category.products.map(itemDetails);
+  return (
+    <div className="min-w-0 whitespace-normal">
+      <div className="text-muted-foreground flex justify-between gap-3 pb-1 text-xs font-medium">
+        <span>Product</span>
+        <span>Profit after waste</span>
+      </div>
+      <ul className="divide-y">
+        {items.map(({ name, profit, status }, index) => (
+          <li
+            key={index}
+            className="flex items-center justify-between gap-3 py-2 text-sm"
+          >
+            <div className="min-w-0 break-words">
+              {name}
+              {status && (
+                <div className="text-muted-foreground text-xs">{status}</div>
+              )}
+            </div>
+            <span
+              className={cn(
+                "shrink-0 font-semibold tabular-nums",
+                getProfitColor(profit),
+              )}
+            >
+              {formatCurrency(profit)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {!items.length && (
+        <p className="text-muted-foreground text-sm">No products recorded.</p>
+      )}
+    </div>
+  );
+}
+
 export default function ReportCategoryProfit({
   report,
 }: ReportCategoryProfitProps) {
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+
+  function categoryButton(category: Category) {
+    const key = category.category;
+    const open = expanded.has(key);
+    const count = category.products.length;
+    return (
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() =>
+          setExpanded((previous) => {
+            const next = new Set(previous);
+            if (next.has(key)) next.delete(key);
+            else next.add(key);
+            return next;
+          })
+        }
+        className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left hover:underline"
+      >
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            "size-4 shrink-0 transition-transform",
+            !open && "-rotate-90",
+          )}
+        />
+        <span className="min-w-0">
+          <span className="block font-semibold">
+            {key === "HotFood" ? "Hot Food" : key}
+          </span>
+          <span className="text-muted-foreground block text-xs">
+            {count} {count === 1 ? "product" : "products"}
+          </span>
+        </span>
+      </button>
+    );
+  }
+
   const [sortField, setSortField] = useState<SortField>("profitAfterWaste");
 
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
@@ -144,7 +257,7 @@ export default function ReportCategoryProfit({
           </div>
 
           <p className="text-muted-foreground mt-1 text-xs md:text-sm">
-            Estimated profit after leftover waste
+            Select a category to see profit after waste for each product.
           </p>
         </div>
 
@@ -184,81 +297,79 @@ export default function ReportCategoryProfit({
                   : 0;
 
               return (
-                <TableRow key={category.category} className="hover:bg-muted/40">
-                  {/* Category */}
-                  <TableCell className="py-4 pl-5">
-                    <div className="flex flex-col gap-1">
-                      <span className="font-semibold">
-                        {category.category === "HotFood"
-                          ? "Hot Food"
-                          : category.category}
-                      </span>
+                <Fragment key={category.category}>
+                  <TableRow className="hover:bg-muted/40">
+                    <TableCell className="py-3 pl-5">
+                      {categoryButton(category)}
+                    </TableCell>
 
-                      <span className="text-muted-foreground text-xs">
-                        {summary.totalProducts} products
-                      </span>
-                    </div>
-                  </TableCell>
+                    {/* Revenue */}
+                    <TableCell className="text-right tabular-nums">
+                      {formatCurrency(summary.estimatedRevenue)}
+                    </TableCell>
 
-                  {/* Revenue */}
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(summary.estimatedRevenue)}
-                  </TableCell>
+                    {/* Purchasing cost */}
+                    <TableCell className="text-right tabular-nums">
+                      {formatCurrency(summary.totalCost)}
+                    </TableCell>
 
-                  {/* Purchasing cost */}
-                  <TableCell className="text-right tabular-nums">
-                    {formatCurrency(summary.totalCost)}
-                  </TableCell>
+                    {/* Waste cost */}
+                    <TableCell className="text-right text-orange-600 tabular-nums">
+                      {formatCurrency(summary.leftoverCost)}
+                    </TableCell>
 
-                  {/* Waste cost */}
-                  <TableCell className="text-right text-orange-600 tabular-nums">
-                    {formatCurrency(summary.leftoverCost)}
-                  </TableCell>
+                    {/* Profit */}
+                    <TableCell className="min-w-36 text-right">
+                      <div className="flex flex-col items-end gap-2">
+                        <span
+                          className={cn(
+                            "text-base font-bold tabular-nums",
+                            getProfitColor(profit),
+                          )}
+                        >
+                          {formatCurrency(profit)}
+                        </span>
 
-                  {/* Profit */}
-                  <TableCell className="min-w-36 text-right">
-                    <div className="flex flex-col items-end gap-2">
+                        {profit !== null && (
+                          <div className="bg-muted h-1.5 w-28 overflow-hidden rounded-full">
+                            <div
+                              className={cn(
+                                "h-full rounded-full transition-all duration-500",
+                                profit >= 0 ? "bg-emerald-500" : "bg-red-500",
+                              )}
+                              style={{
+                                width: `${profitWidth}%`,
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </TableCell>
+
+                    {/* Profit margin */}
+                    <TableCell className="pr-5 text-right">
                       <span
                         className={cn(
-                          "text-base font-bold tabular-nums",
-                          getProfitColor(profit),
+                          "inline-flex rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums",
+                          summary.profitMargin === null
+                            ? "bg-muted text-muted-foreground"
+                            : summary.profitMargin >= 0
+                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400"
+                              : "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400",
                         )}
                       >
-                        {formatCurrency(profit)}
+                        {formatPercentage(summary.profitMargin)}
                       </span>
-
-                      {profit !== null && (
-                        <div className="bg-muted h-1.5 w-28 overflow-hidden rounded-full">
-                          <div
-                            className={cn(
-                              "h-full rounded-full transition-all duration-500",
-                              profit >= 0 ? "bg-emerald-500" : "bg-red-500",
-                            )}
-                            style={{
-                              width: `${profitWidth}%`,
-                            }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </TableCell>
-
-                  {/* Profit margin */}
-                  <TableCell className="pr-5 text-right">
-                    <span
-                      className={cn(
-                        "inline-flex rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums",
-                        summary.profitMargin === null
-                          ? "bg-muted text-muted-foreground"
-                          : summary.profitMargin >= 0
-                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400"
-                            : "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400",
-                      )}
-                    >
-                      {formatPercentage(summary.profitMargin)}
-                    </span>
-                  </TableCell>
-                </TableRow>
+                    </TableCell>
+                  </TableRow>
+                  {expanded.has(category.category) && (
+                    <TableRow className="bg-muted/30 hover:bg-muted/30">
+                      <TableCell colSpan={6} className="px-6 py-3">
+                        <ItemProfits category={category} />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
               );
             })}
 
@@ -313,17 +424,7 @@ export default function ReportCategoryProfit({
             >
               {/* Category header */}
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-semibold">
-                    {category.category === "HotFood"
-                      ? "Hot Food"
-                      : category.category}
-                  </h3>
-
-                  <p className="text-muted-foreground text-xs">
-                    {summary.totalProducts} products
-                  </p>
-                </div>
+                {categoryButton(category)}
 
                 <div className="text-right">
                   <div
@@ -391,6 +492,11 @@ export default function ReportCategoryProfit({
                   </p>
                 </div>
               </div>
+              {expanded.has(category.category) && (
+                <div className="border-t pt-3">
+                  <ItemProfits category={category} />
+                </div>
+              )}
             </div>
           );
         })}

@@ -22,16 +22,7 @@ import {
   Barcode,
   Pencil,
 } from "lucide-react";
-
-const CATEGORIES = [
-  "Sushi",
-  "HotFood",
-  "Kimbap",
-  "Desserts",
-  "Temaki",
-  "Salads & Bowls",
-  "Onigiri",
-] as const;
+import { CATEGORIES } from "@/lib/const";
 
 type Category = (typeof CATEGORIES)[number];
 type CategoryFilter = Category | "All";
@@ -447,11 +438,6 @@ export default function ProductList() {
                     </span>
                   </TableCell>
 
-                  {/* Barcode */}
-                  <TableCell className="text-muted-foreground font-mono text-sm">
-                    {product.barcode || "—"}
-                  </TableCell>
-
                   {/* Prices */}
                   <TableCell className="tabular-nums">
                     ${product.costPrice.toFixed(2)}
@@ -459,6 +445,11 @@ export default function ProductList() {
 
                   <TableCell className="font-medium tabular-nums">
                     ${product.sellingPrice.toFixed(2)}
+                  </TableCell>
+
+                  {/* Barcode */}
+                  <TableCell className="text-muted-foreground font-mono text-sm">
+                    {product.barcode || "—"}
                   </TableCell>
 
                   {/* Edit */}
@@ -521,14 +512,6 @@ export default function ProductList() {
               <Pencil className="text-muted-foreground mt-1 size-4 shrink-0" />
             </div>
 
-            {/* Barcode */}
-            {product.barcode && (
-              <div className="text-muted-foreground flex items-center gap-2 text-xs">
-                <Barcode className="size-4" />
-                <span className="font-mono">{product.barcode}</span>
-              </div>
-            )}
-
             {/* Prices */}
             <div className="grid w-full grid-cols-2 gap-4 border-t pt-3">
               <div>
@@ -545,6 +528,14 @@ export default function ProductList() {
                 </p>
               </div>
             </div>
+
+            {/* Barcode */}
+            {product.barcode && (
+              <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                <Barcode className="size-4" />
+                <span className="font-mono">{product.barcode}</span>
+              </div>
+            )}
 
             {/* Comment */}
             {product.comment && (

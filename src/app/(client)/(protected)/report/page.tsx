@@ -1,10 +1,12 @@
 "use client";
+import { useStoreClosures } from "@/hooks/queries/use-store-closures";
+import StoreDayStatus from "@/components/parts/store-day-status";
 
+
+import { usePermissions } from "@/hooks/use-permissions";
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import {
-  Lock,
-  LockKeyhole,
+  CloudSun,
   Loader2,
   ChevronLeft,
   ChevronRight,
@@ -14,15 +16,28 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import VerifyManagerDialog from "@/components/parts/verify-manager-dialog";
 import { useDailyReportQuery } from "@/hooks/queries/use-daily-report-query";
-import { QUERY_KEYS } from "@/lib/const";
 
 import ReportOverview from "@/components/report/report-overview";
 import ReportFinancialSummary from "@/components/report/report-financial-summary";
 import ReportSalesChart from "@/components/report/report-sales-chart";
 import ReportCategoryChart from "@/components/report/report-category-chart";
 import ReportCategoryProfit from "@/components/report/report-category-profit";
+
+const weatherFields = [
+  ["temperatureMean", "Average", "°C"],
+  ["temperatureMax", "High", "°C"],
+  ["temperatureMin", "Low", "°C"],
+  ["precipitation", "Precipitation", " mm"],
+  ["snowfall", "Snowfall", " cm"],
+] as const;
+
+function formatWeather(value: unknown, unit: string) {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
+  return typeof n === "number" && Number.isFinite(n)
+    ? n.toFixed(1) + unit
+    : "—";
+}
 
 function getToday() {
   const parts = new Intl.DateTimeFormat("en-CA", {
@@ -58,17 +73,22 @@ function formatDate(date: string) {
 }
 
 export default function ReportPage() {
-  const queryClient = useQueryClient();
+  const {user, canViewReports, isPending, error} = usePermissions();
+  if (isPending) return <p>Loading session…</p>;
+  if (error || !user || !canViewReports) return <p role="alert">Manager access required.</p>;
+  return <ReportContent key={user.id} userId={user.id} />;
+}
+
+function ReportContent({userId}: {userId:number}) {
 
   const [date, setDate] = useState(getToday);
 
-  const [managerPassword, setManagerPassword] = useState("");
 
-  const [isVerifyOpen, setIsVerifyOpen] = useState(false);
 
   const today = getToday();
 
-  const isUnlocked = !!managerPassword;
+  const calendar = useStoreClosures(date);
+  const blocked = !calendar.isSuccess || calendar.data.length > 0;
 
   const {
     data: report,
@@ -78,27 +98,14 @@ export default function ReportPage() {
     refetch,
   } = useDailyReportQuery({
     date,
-    managerPassword,
+    userId,
+    enabled: !blocked,
   });
 
-  // Unlock report
-  const handleUnlock = (password: string) => {
-    setManagerPassword(password);
-    setIsVerifyOpen(false);
-  };
-
-  // Lock report and remove cached financial information
-  const handleLock = async () => {
-    setManagerPassword("");
-
-    await queryClient.cancelQueries({
-      queryKey: QUERY_KEYS.report.all,
-    });
-
-    queryClient.removeQueries({
-      queryKey: QUERY_KEYS.report.all,
-    });
-  };
+  const weatherRows = weatherFields.map(([key, label, unit]) => ({
+    label,
+    value: formatWeather(report?.weather?.[key], unit),
+  }));
 
   // Date navigation
   const handleDateChange = (nextDate: string) => {
@@ -106,42 +113,6 @@ export default function ReportPage() {
 
     setDate(nextDate);
   };
-
-  // Locked screen
-  if (!isUnlocked) {
-    return (
-      <div className="flex min-h-[calc(100dvh-6rem)] items-center justify-center p-4">
-        <div className="flex w-full max-w-sm flex-col items-center gap-6 rounded-2xl border p-8 text-center shadow-sm">
-          <div className="bg-muted flex size-20 items-center justify-center rounded-full">
-            <LockKeyhole className="text-muted-foreground size-9" />
-          </div>
-
-          <div className="space-y-2">
-            <h1 className="text-2xl font-bold tracking-tight">Daily Report</h1>
-
-            <p className="text-muted-foreground text-sm leading-relaxed">
-              This report contains sales and financial information. Manager
-              verification is required to continue.
-            </p>
-          </div>
-
-          <Button
-            onClick={() => setIsVerifyOpen(true)}
-            className="h-11 w-full cursor-pointer"
-          >
-            <Lock className="size-4" />
-            Unlock Report
-          </Button>
-
-          <VerifyManagerDialog
-            open={isVerifyOpen}
-            onOpenChange={setIsVerifyOpen}
-            onSuccess={handleUnlock}
-          />
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6 p-3 md:p-6">
@@ -210,7 +181,7 @@ export default function ReportPage() {
             variant="outline"
             size="icon"
             disabled={isFetching}
-            onClick={() => refetch()}
+            onClick={() => { void calendar.refetch(); if (!blocked) void refetch(); }}
             className="cursor-pointer"
             aria-label="Refresh report"
           >
@@ -219,18 +190,10 @@ export default function ReportPage() {
             />
           </Button>
 
-          {/* Lock */}
-          <Button
-            variant="outline"
-            onClick={handleLock}
-            className="cursor-pointer"
-          >
-            <Lock className="size-4" />
-            Lock
-          </Button>
         </div>
       </div>
 
+      {blocked ? <StoreDayStatus calendar={calendar}/> : <>
       {/* Loading */}
       {isPending && (
         <div className="text-muted-foreground flex h-64 items-center justify-center gap-2">
@@ -244,7 +207,7 @@ export default function ReportPage() {
         <div className="flex flex-col items-center gap-4 rounded-xl border py-12">
           <p className="text-destructive text-sm">{error.message}</p>
 
-          <Button variant="outline" onClick={() => refetch()}>
+          <Button variant="outline" onClick={() => { void calendar.refetch(); if (!blocked) void refetch(); }}>
             Try Again
           </Button>
         </div>
@@ -254,46 +217,32 @@ export default function ReportPage() {
       {report && !error && (
         <div className="flex flex-col gap-6">
           {/* Weather */}
-          {report.weather && (
-            <div className="bg-muted/40 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border px-5 py-4 text-sm">
-              <span className="font-semibold">Toronto</span>
-
-              <span>
-                Average:{" "}
-                {report.weather.temperatureMean !== null
-                  ? `${report.weather.temperatureMean}°C`
-                  : "—"}
-              </span>
-
-              <span>
-                High:{" "}
-                {report.weather.temperatureMax !== null
-                  ? `${report.weather.temperatureMax}°C`
-                  : "—"}
-              </span>
-
-              <span>
-                Low:{" "}
-                {report.weather.temperatureMin !== null
-                  ? `${report.weather.temperatureMin}°C`
-                  : "—"}
-              </span>
-
-              <span>
-                Precipitation:{" "}
-                {report.weather.precipitation !== null
-                  ? `${report.weather.precipitation} mm`
-                  : "—"}
-              </span>
-
-              <span>
-                Snowfall:{" "}
-                {report.weather.snowfall !== null
-                  ? `${report.weather.snowfall} cm`
-                  : "—"}
-              </span>
-            </div>
-          )}
+          <section
+            aria-label="Toronto weather"
+            className="bg-card flex flex-col gap-3 rounded-2xl border p-4 shadow-sm lg:flex-row lg:items-center lg:gap-8"
+          >
+            <h2 className="flex shrink-0 items-center gap-2 font-semibold">
+              <CloudSun aria-hidden className="size-5 text-sky-600 dark:text-sky-400" />
+              Toronto weather
+            </h2>
+            {weatherRows.some(({ value }) => value !== "—") ? (
+              <dl className="grid min-w-0 flex-1 grid-cols-6 gap-y-3 sm:grid-cols-5">
+                {weatherRows.map(({ label, value }, index) => (
+                  <div
+                    key={label}
+                    className={index < 3 ? "col-span-2 sm:col-span-1" : "col-span-3 sm:col-span-1"}
+                  >
+                    <dt className="text-muted-foreground text-xs">{label}</dt>
+                    <dd className="mt-0.5 font-semibold tabular-nums">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="text-muted-foreground text-sm">
+                No weather data recorded for this date.
+              </p>
+            )}
+          </section>
 
           {/* Historical coverage notice */}
           {report.coverage === "recorded-only" && (
@@ -343,6 +292,7 @@ export default function ReportPage() {
           )}
         </div>
       )}
+      </>}
     </div>
   );
 }

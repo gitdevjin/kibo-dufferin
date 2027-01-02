@@ -26,6 +26,43 @@ const COUNT_FIELDS = {
   leftover: "leftoverQty",
 } as const;
 
+const MODE_STYLES = {
+  morning: {
+    bar: "bg-emerald-500",
+    category:
+      "bg-emerald-100 hover:bg-emerald-100 dark:bg-emerald-950 dark:hover:bg-emerald-950",
+    heading: "text-emerald-700 dark:text-emerald-300",
+    badge:
+      "bg-emerald-200 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200",
+    row: "bg-emerald-50 shadow-[inset_4px_0_0_#10b981] hover:bg-emerald-50 dark:bg-emerald-950/40 dark:hover:bg-emerald-950/40",
+    marker: "bg-emerald-500 text-emerald-950",
+    text: "text-emerald-600 dark:text-emerald-400",
+    arrow: "text-emerald-500",
+  },
+  beforeDiscount: {
+    bar: "bg-amber-500",
+    category:
+      "bg-amber-100 hover:bg-amber-100 dark:bg-amber-950 dark:hover:bg-amber-950",
+    heading: "text-amber-700 dark:text-amber-300",
+    badge: "bg-amber-200 text-amber-700 dark:bg-amber-900 dark:text-amber-200",
+    row: "bg-amber-50 shadow-[inset_4px_0_0_#f59e0b] hover:bg-amber-50 dark:bg-amber-950/40 dark:hover:bg-amber-950/40",
+    marker: "bg-amber-500 text-amber-950",
+    text: "text-amber-800 dark:text-amber-400",
+    arrow: "text-amber-500",
+  },
+  leftover: {
+    bar: "bg-blue-500",
+    category:
+      "bg-blue-100 hover:bg-blue-100 dark:bg-blue-950 dark:hover:bg-blue-950",
+    heading: "text-blue-700 dark:text-blue-300",
+    badge: "bg-blue-200 text-blue-700 dark:bg-blue-900 dark:text-blue-200",
+    row: "bg-blue-50 shadow-[inset_4px_0_0_#3b82f6] hover:bg-blue-50 dark:bg-blue-950/40 dark:hover:bg-blue-950/40",
+    marker: "bg-blue-500 text-white",
+    text: "text-blue-600 dark:text-blue-400",
+    arrow: "text-blue-500",
+  },
+} as const;
+
 function getCategory(product: Product) {
   return product.category || "Uncategorized";
 }
@@ -44,6 +81,7 @@ export default function DailyCountList({
 
   const previousCompletedCategories = useRef<Set<string>>(new Set());
 
+  const theme = MODE_STYLES[mode];
   const field = COUNT_FIELDS[mode];
 
   // Create a lookup map for daily counts
@@ -277,7 +315,10 @@ export default function DailyCountList({
           className="bg-muted h-1.5 overflow-hidden rounded-full md:h-2"
         >
           <div
-            className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+            className={cn(
+              "h-full rounded-full transition-all duration-300",
+              theme.bar,
+            )}
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -307,8 +348,7 @@ export default function DailyCountList({
                   "bg-muted transition-colors",
                   "hover:bg-accent",
                   isExpanded && "border-b",
-                  isActiveCategory &&
-                    "bg-blue-100 hover:bg-blue-100 dark:bg-blue-950 dark:hover:bg-blue-950",
+                  isActiveCategory && theme.category,
                 )}
               >
                 {/* Category name */}
@@ -323,7 +363,7 @@ export default function DailyCountList({
                   <span
                     className={cn(
                       "truncate text-sm font-semibold md:text-base",
-                      isActiveCategory && "text-blue-700 dark:text-blue-300",
+                      isActiveCategory && theme.heading,
                     )}
                   >
                     {group.category === "HotFood" ? "Hot Food" : group.category}
@@ -342,7 +382,7 @@ export default function DailyCountList({
                       group.isCompleted
                         ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-300"
                         : isActiveCategory
-                          ? "bg-blue-200 text-blue-700 dark:bg-blue-900 dark:text-blue-200"
+                          ? theme.badge
                           : "bg-background text-muted-foreground",
                     )}
                   >
@@ -377,10 +417,7 @@ export default function DailyCountList({
                           "transition-colors last:border-b-0",
                           "md:gap-4 md:px-5 md:py-3.5",
                           "hover:bg-muted/50",
-                          isSelected &&
-                            "bg-blue-50 shadow-[inset_4px_0_0_#3b82f6] hover:bg-blue-50",
-                          isSelected &&
-                            "dark:bg-blue-950/40 dark:hover:bg-blue-950/40",
+                          isSelected && theme.row,
                         )}
                       >
                         {/* Product index / completion */}
@@ -390,7 +427,7 @@ export default function DailyCountList({
                             "rounded-full text-xs font-medium",
                             "md:size-9 md:text-sm",
                             isSelected
-                              ? "bg-blue-500 text-white"
+                              ? theme.marker
                               : isCounted
                                 ? "bg-emerald-100 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400"
                                 : "bg-muted text-muted-foreground",
@@ -409,8 +446,7 @@ export default function DailyCountList({
                             className={cn(
                               "truncate text-sm font-medium md:text-lg",
                               !product.isActive && "text-muted-foreground",
-                              isSelected &&
-                                "font-semibold text-blue-600 dark:text-blue-400",
+                              isSelected && cn("font-semibold", theme.text),
                             )}
                           >
                             {product.name}
@@ -429,7 +465,7 @@ export default function DailyCountList({
                             "min-w-8 text-right text-lg font-semibold tabular-nums",
                             "md:min-w-12 md:text-2xl",
                             isSelected
-                              ? "text-blue-600 dark:text-blue-400"
+                              ? theme.text
                               : isCounted
                                 ? "text-foreground"
                                 : "text-muted-foreground/40",
@@ -442,7 +478,7 @@ export default function DailyCountList({
                         <ChevronRight
                           className={cn(
                             "size-4 shrink-0 md:size-5",
-                            isSelected ? "text-blue-500" : "invisible",
+                            isSelected ? theme.arrow : "invisible",
                           )}
                         />
                       </button>

@@ -1,12 +1,26 @@
-export async function fetchMe() {
+import type { User } from "@/types";
+
+export async function fetchMe(): Promise<User | null> {
   const token = localStorage.getItem("token");
+
   if (!token) return null;
 
   const res = await fetch("/api/me", {
-    headers: { Authorization: `Bearer ${token}` },
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    cache: "no-store",
   });
 
-  if (!res.ok) return null;
+  if (res.status === 401) {
+    localStorage.removeItem("token");
+    return null;
+  }
 
-  return res.json(); // User
+  if (!res.ok) {
+    throw new Error("Failed to fetch session");
+  }
+
+  return res.json();
 }

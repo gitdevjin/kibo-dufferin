@@ -12,10 +12,16 @@ datasource db {
   provider = "postgresql"
 }
 
+enum Role {
+  CASHIER
+  MANAGER
+}
+
 model User {
   id       Int    @id @default(autoincrement())
   name     String @unique
   password String
+  role     Role   @default(CASHIER)
 }
 
 model Product {
@@ -61,4 +67,12 @@ model DailyWeather {
   snowfall        Float?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+model StoreClosure {
+  id        Int      @id @default(autoincrement())
+  date      DateTime @unique @db.Date
+  reason    String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

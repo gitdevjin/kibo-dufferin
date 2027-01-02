@@ -79,7 +79,6 @@ export default function ReportFinancialSummary({
     totalCost,
     costOfGoodsSold,
     leftoverCost,
-    grossProfit,
     profitAfterWaste,
     discountImpact,
     profitMargin,
@@ -99,6 +98,20 @@ export default function ReportFinancialSummary({
   const isLoss = profitAfterWaste !== null && profitAfterWaste < 0;
 
   const isIncomplete = summary.isFinancialPartial;
+
+  // Scenario only. Assume unchanged sales and fewer units ordered.
+  const savings =
+    !isIncomplete &&
+    summary.discrepancyProducts === 0 &&
+    totalCost !== null &&
+    totalCost > 0 &&
+    leftoverCost !== null &&
+    leftoverCost >= 0 &&
+    leftoverCost <= totalCost
+      ? Math.round((leftoverCost * 100) / 2) / 100
+      : null;
+  const adjustedCost =
+    savings !== null && totalCost !== null ? totalCost - savings : null;
 
   const regularRevenueRate =
     estimatedRevenue !== null && estimatedRevenue > 0 && regularRevenue !== null
@@ -282,19 +295,19 @@ export default function ReportFinancialSummary({
 
           <div className="divide-y">
             <FinancialRow
-              label="Regular Sales"
+              label="할인 없이 판매한 금액"
               value={regularRevenue}
               icon={ShoppingBag}
             />
 
             <FinancialRow
-              label="Discounted Sales"
+              label="할인 받고 판매한 금액"
               value={discountedRevenue}
               icon={BadgePercent}
             />
 
             <FinancialRow
-              label="Discount Impact"
+              label="할인금액"
               value={discountImpact}
               icon={Percent}
               valueClassName="text-orange-600 dark:text-orange-400"
@@ -364,36 +377,52 @@ export default function ReportFinancialSummary({
 
           <div className="divide-y">
             <FinancialRow
-              label="Total Purchasing Cost"
+              label="주문한 음식값"
               value={totalCost}
               icon={Package}
             />
 
             <FinancialRow
-              label="Cost of Goods Sold"
+              label="판매된 음식 원가"
               value={costOfGoodsSold}
               icon={ShoppingBag}
             />
 
             <FinancialRow
-              label="Leftover Waste"
+              label="버려진 음식값"
               value={leftoverCost}
               icon={Trash2}
               valueClassName="text-red-500 dark:text-red-400"
             />
           </div>
 
-          <div className="mt-2 flex items-center justify-between border-t pt-4">
-            <span className="text-sm font-semibold">Gross Profit</span>
-
-            <span
-              className={cn(
-                "text-lg font-bold tabular-nums",
-                grossProfit !== null && grossProfit < 0 && "text-red-600",
-              )}
-            >
-              {formatCurrency(grossProfit)}
-            </span>
+          <div className="mt-2 border-t pt-4">
+            <h4 className="text-sm font-semibold">
+              폐기 비용을 절반으로 줄이면
+            </h4>
+            {savings === null ? (
+              <p className="text-muted-foreground mt-2 text-xs">
+                수량과 가격을 확인하면 예상 절감액을 볼 수 있어요.
+              </p>
+            ) : (
+              <>
+                <FinancialRow
+                  label="예상 절감액"
+                  value={savings}
+                  icon={Wallet}
+                  valueClassName="text-emerald-700 dark:text-emerald-400"
+                />
+                <FinancialRow
+                  label="예상 주문 비용"
+                  value={adjustedCost}
+                  icon={Package}
+                />
+                <p className="text-muted-foreground text-xs">
+                  판매량은 그대로 유지하고 남은 음식 원가의 절반만큼 주문을 줄인
+                  경우입니다.
+                </p>
+              </>
+            )}
           </div>
 
           {/* Waste cost percentage */}

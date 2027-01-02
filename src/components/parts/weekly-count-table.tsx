@@ -1,8 +1,11 @@
 "use client";
+import { useStoreClosures } from "@/hooks/queries/use-store-closures";
 
-import { Fragment, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Fragment, useMemo, useRef, useState, type PointerEvent } from "react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import type { WeeklyCounts, WeeklyProduct, WeeklyCount } from "@/types";
 
@@ -10,6 +13,10 @@ type WeeklyCountTableProps = {
   data: WeeklyCounts;
   showBeforeDiscount: boolean;
   showWeather: boolean;
+  showSubtotals: boolean;
+  onToggleBeforeDiscount: () => void;
+  onToggleWeather: () => void;
+  onToggleSubtotals: () => void;
   today: string;
 };
 
@@ -72,11 +79,59 @@ export default function WeeklyCountTable({
   data,
   showBeforeDiscount,
   showWeather,
+  showSubtotals,
+  onToggleBeforeDiscount,
+  onToggleWeather,
+  onToggleSubtotals,
   today,
 }: WeeklyCountTableProps) {
   const [collapsedCategories, setCollapsedCategories] = useState<Set<string>>(
     new Set(),
   );
+
+  // The browser handles vertical scrolling and pinch zoom.
+  const drag = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    left: number;
+    horizontal: boolean;
+  } | null>(null);
+
+  function startSwipe(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== "touch") return;
+    drag.current = event.isPrimary
+      ? {
+          id: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          left: event.currentTarget.scrollLeft,
+          horizontal: false,
+        }
+      : null;
+  }
+
+  function moveSwipe(event: PointerEvent<HTMLDivElement>) {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!start.horizontal) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+      if (Math.abs(dx) <= Math.abs(dy)) {
+        drag.current = null;
+        return;
+      }
+      start.horizontal = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+    event.currentTarget.scrollLeft = start.left - dx;
+  }
+
+  function endSwipe(event: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.id === event.pointerId) drag.current = null;
+  }
 
   // Generate Monday through Sunday
   const dates = useMemo(() => getWeekDates(data.startDate), [data.startDate]);
@@ -111,6 +166,12 @@ export default function WeeklyCountTable({
   }, [data.products]);
 
   // Create a lookup map for product counts
+  const calendar = useStoreClosures(dates[0],dates[6]);
+  const closed = new Map(calendar.data?.map(c => [c.date,c.reason] as const));
+  const closedCell = (day:string) => (
+    <td key={day} colSpan={columnsPerDay} title={closed.get(day)}
+      className="bg-muted text-muted-foreground border-b border-r-2 text-center">—</td>
+  );
   const countMap = useMemo(() => {
     const map = new Map<string, WeeklyCount>();
 
@@ -142,6 +203,12 @@ export default function WeeklyCountTable({
       return next;
     });
   };
+
+  const allExpanded = groupedProducts.every(
+    ({ category }) => !collapsedCategories.has(category),
+  );
+  const action = allExpanded ? "Collapse All" : "Expand All";
+  const ActionIcon = allExpanded ? ChevronsDownUp : ChevronsUpDown;
 
   const expandAll = () => {
     setCollapsedCategories(new Set());
@@ -219,7 +286,7 @@ export default function WeeklyCountTable({
       <th
         scope="row"
         className={cn(
-          "sticky left-0 z-10 border-r-2 border-b px-3 py-3 text-left text-sm whitespace-nowrap",
+          "sticky left-0 z-10 border-r-2 border-b px-3 py-2 md:py-3 text-left text-sm whitespace-nowrap",
           isGrandTotal
             ? "bg-slate-200 font-bold dark:bg-slate-800"
             : "bg-muted",
@@ -228,7 +295,7 @@ export default function WeeklyCountTable({
         {label}
       </th>
 
-      {dates.map((date) => (
+      {dates.map((date) => closed.has(date) ? closedCell(date) : (
         <Fragment key={date}>
           {columns.map((column, index) => {
             const { value, isPartial } = calculateTotal(
@@ -246,7 +313,7 @@ export default function WeeklyCountTable({
                     : undefined
                 }
                 className={cn(
-                  "border-r border-b px-1 py-3 text-center text-sm tabular-nums",
+                  "border-r border-b px-1 py-2 md:py-3 text-center text-sm tabular-nums",
                   index === columns.length - 1 && "border-r-2",
                   isGrandTotal && "font-bold",
                   column.field === "receivedQty" &&
@@ -268,44 +335,52 @@ export default function WeeklyCountTable({
     </tr>
   );
 
+  if (calendar.isError) return <button onClick={()=>calendar.refetch()}>Calendar unavailable · Retry</button>;
+  if (calendar.isPending) return <p>Checking store calendar…</p>;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      {/* Table controls */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-muted-foreground text-sm">
-          <span className="text-foreground font-semibold">
-            {data.products.length}
-          </span>{" "}
-          products · {groupedProducts.length} categories
-        </p>
-
-        <div className="flex items-center gap-3 text-xs">
-          <button
-            type="button"
-            onClick={expandAll}
-            className="text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            Expand All
-          </button>
-
-          <span className="text-muted-foreground/40">|</span>
-
-          <button
-            type="button"
-            onClick={collapseAll}
-            className="text-muted-foreground hover:text-foreground cursor-pointer"
-          >
-            Collapse All
-          </button>
-        </div>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-5">
+        {[
+          { label: "BD", title: "Before Discount", active: showBeforeDiscount, toggle: onToggleBeforeDiscount },
+          { label: "Temp", title: "Temperature", active: showWeather, toggle: onToggleWeather },
+          { label: "Subtotals", title: "Subtotals", active: showSubtotals, toggle: onToggleSubtotals },
+        ].map(({ label, title, active, toggle }) => (
+          <Label key={label} className="flex min-h-9 cursor-pointer items-center gap-1 text-xs sm:gap-2 sm:text-sm">
+            <Switch
+              checked={active}
+              onCheckedChange={toggle}
+              aria-label={title}
+              className="cursor-pointer"
+            />
+            <span className="sm:hidden">{label}</span>
+            <span className="hidden sm:inline">{title}</span>
+          </Label>
+        ))}
+        <button
+          type="button"
+          onClick={allExpanded ? collapseAll : expandAll}
+          disabled={!groupedProducts.length}
+          title={action}
+          aria-label={action}
+          className="hover:bg-muted ml-auto flex h-9 min-w-9 cursor-pointer items-center justify-center gap-1 rounded-md border px-2 text-xs disabled:opacity-50"
+        >
+          <ActionIcon className="size-4" />
+          <span className="hidden sm:inline">{action}</span>
+        </button>
       </div>
 
       {/* Table container */}
-      <div className="relative min-h-0 flex-1 overflow-auto rounded-xl border">
+      <div
+        className="relative min-h-0 min-w-0 flex-1 overflow-auto rounded-xl border [touch-action:pan-y_pinch-zoom] [@media(pointer:coarse)]:overscroll-none"
+        onPointerDown={startSwipe}
+        onPointerMove={moveSwipe}
+        onPointerUp={endSwipe}
+        onPointerCancel={endSwipe}
+      >
         <table className="w-full border-separate border-spacing-0 text-sm">
           {/* Column widths */}
           <colgroup>
-            <col className="w-36 md:w-52" />
+            <col className="w-28 md:w-42" />
 
             {dates.map((date) => (
               <Fragment key={date}>
@@ -322,12 +397,19 @@ export default function WeeklyCountTable({
             <tr>
               <th
                 rowSpan={2}
-                className="bg-muted sticky left-0 z-40 min-w-36 border-r-2 border-b-2 px-3 py-3 text-left font-semibold md:min-w-52"
+                className="bg-muted sticky left-0 z-40 min-w-36 border-r-2 border-b-2 px-3 py-2 md:py-3 text-left font-semibold md:min-w-52"
               >
                 Product
               </th>
 
               {dates.map((date) => {
+                if (closed.has(date)) return (
+                  <th key={date} colSpan={columnsPerDay} rowSpan={2} scope="colgroup"
+                    title={closed.get(date)} className="bg-muted text-muted-foreground border-b-2 border-r-2 px-1 text-xs">
+                    {formatDate(date)}<br/>Closed
+                    <span className="mx-auto block max-w-24 truncate font-normal">{closed.get(date)}</span>
+                  </th>
+                );
                 const weather = weatherMap.get(date);
 
                 const isToday = date === today;
@@ -344,7 +426,7 @@ export default function WeeklyCountTable({
                     colSpan={columnsPerDay}
                     scope="colgroup"
                     className={cn(
-                      "border-r-2 border-b px-2 py-2.5 text-center whitespace-nowrap",
+                      "border-r-2 border-b px-2 py-1.5 md:py-2.5 text-center whitespace-nowrap",
                       "bg-muted",
                       isWeekend && "bg-slate-200 dark:bg-slate-800",
                       isToday &&
@@ -372,7 +454,7 @@ export default function WeeklyCountTable({
 
             {/* RCV / BD / LFT row */}
             <tr>
-              {dates.map((date) => (
+              {dates.map((date) => closed.has(date) ? null : (
                 <Fragment key={date}>
                   {columns.map((column, index) => (
                     <th
@@ -413,7 +495,7 @@ export default function WeeklyCountTable({
                         type="button"
                         onClick={() => toggleCategory(group.category)}
                         aria-expanded={!isCollapsed}
-                        className="sticky left-0 flex cursor-pointer items-center gap-2 px-3 py-3 text-left"
+                        className="sticky left-0 flex cursor-pointer items-center gap-2 px-3 py-2 md:py-3 text-left"
                       >
                         {isCollapsed ? (
                           <ChevronRight className="size-4" />
@@ -439,7 +521,7 @@ export default function WeeklyCountTable({
                         {/* Sticky product name */}
                         <th
                           scope="row"
-                          className="bg-background group-hover:bg-muted sticky left-0 z-10 border-r-2 border-b px-3 py-2.5 text-left font-medium"
+                          className="bg-background group-hover:bg-muted sticky left-0 z-10 border-r-2 border-b px-3 py-1.5 md:py-2.5 text-left font-medium"
                         >
                           <div className="flex flex-col gap-0.5">
                             <span
@@ -459,6 +541,7 @@ export default function WeeklyCountTable({
 
                         {/* Daily quantities */}
                         {dates.map((date) => {
+                          if (closed.has(date)) return closedCell(date);
                           const count = countMap.get(`${product.id}-${date}`);
 
                           const isFuture = date > today;
@@ -472,7 +555,7 @@ export default function WeeklyCountTable({
                                   <td
                                     key={column.field}
                                     className={cn(
-                                      "border-r border-b px-1 py-2.5 text-center text-sm tabular-nums",
+                                      "border-r border-b px-1 py-1.5 md:py-2.5 text-center text-sm tabular-nums",
                                       column.cellClass,
 
                                       index === columns.length - 1 &&
@@ -504,7 +587,7 @@ export default function WeeklyCountTable({
                     ))}
 
                   {/* Category subtotal */}
-                  {renderTotalRow(
+                  {showSubtotals && renderTotalRow(
                     group.products,
                     isCollapsed ? `${categoryName} Total` : "Subtotal",
                   )}
@@ -529,32 +612,32 @@ export default function WeeklyCountTable({
             )}
           </tbody>
         </table>
-      </div>
 
-      {/* Table legend */}
-      <div className="text-muted-foreground flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-        <div className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-sm bg-blue-400" />
-          RCV — Received
-        </div>
-
-        {showBeforeDiscount && (
+        {/* Table legend */}
+        <div className="text-muted-foreground sticky left-0 flex flex-wrap items-center gap-x-3 gap-y-1 p-2 text-xs">
           <div className="flex items-center gap-1.5">
-            <span className="size-2.5 rounded-sm bg-amber-400" />
-            BD — Before Discount
+            <span className="size-2.5 rounded-sm bg-blue-400" />
+            RCV — Received
           </div>
-        )}
 
-        <div className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-sm bg-red-400" />
-          LFT — Leftover
+          {showBeforeDiscount && (
+            <div className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-sm bg-amber-400" />
+              BD — Before Discount
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5">
+            <span className="size-2.5 rounded-sm bg-red-400" />
+            LFT — Leftover
+          </div>
+
+          <span>Blank = Not recorded</span>
+
+          <span>
+            <span className="font-bold text-amber-500">*</span> Partial total
+          </span>
         </div>
-
-        <span>Blank = Not recorded</span>
-
-        <span>
-          <span className="font-bold text-amber-500">*</span> Partial total
-        </span>
       </div>
     </div>
   );

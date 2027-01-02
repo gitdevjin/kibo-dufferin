@@ -1,25 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
-import { verifyToken } from "@/lib/auth";
+import { requireAuth } from "@/lib/auth";
 
 export async function GET(req: NextRequest) {
-  const auth = req.headers.get("authorization");
-
-  if (!auth?.startsWith("Bearer ")) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
   try {
-    const token = auth.split(" ")[1];
-    const payload = verifyToken(token);
+    const { user, error } = await requireAuth(req);
 
-    const user = await prisma.user.findUnique({
-      where: { name: payload.name },
-      select: { id: true, name: true },
+    if (error) return error;
+
+    return NextResponse.json(user, {
+      headers: {
+        "Cache-Control": "private, no-store",
+      },
     });
+  } catch (error) {
+    console.error("Failed to fetch session:", error);
 
-    return NextResponse.json(user);
-  } catch {
-    return NextResponse.json({ error: "Invalid token" }, { status: 401 });
+    return NextResponse.json(
+      { error: "Failed to fetch session" },
+      { status: 500 },
+    );
   }
 }

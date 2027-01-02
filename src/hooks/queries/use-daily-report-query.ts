@@ -1,36 +1,30 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
-import { fetchDailyReport } from "@/actions/report/fetch-daily-report";
 import { QUERY_KEYS } from "@/lib/const";
+import type { DailyReport } from "@/types";
 
-type DailyReportQueryParams = {
+export function useDailyReportQuery({date, userId, enabled}: {
   date: string;
-  managerPassword: string;
-};
-
-export function useDailyReportQuery({
-  date,
-  managerPassword,
-}: DailyReportQueryParams) {
+  userId: number;
+  enabled: boolean;
+}) {
   return useQuery({
-    queryKey: QUERY_KEYS.report.byDate(date),
-
-    queryFn: ({ signal }) =>
-      fetchDailyReport({
-        date,
-        managerPassword,
-        signal,
-      }),
-
-    enabled: !!date && !!managerPassword,
-
-    staleTime: 1000 * 60 * 5,
-
-    gcTime: 0,
-
+    queryKey: [...QUERY_KEYS.report.all, userId, date],
+    enabled,
     retry: false,
-
-    refetchOnWindowFocus: false,
+    gcTime: 0,
+    placeholderData: () => undefined,
+    queryFn: async ({signal}): Promise<DailyReport> => {
+      const token = localStorage.getItem("token");
+      if (!token) throw new Error("Please sign in again.");
+      const response = await fetch("/api/report?" + new URLSearchParams({date}), {
+        signal, cache: "no-store",
+        headers: {Authorization: "Bearer " + token},
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error ?? "Unable to load report.");
+      }
+      return response.json();
+    },
   });
 }
